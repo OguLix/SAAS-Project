@@ -1,0 +1,175 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Tenant {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  plan      String   @default("STARTER") // STARTER | PRO
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  outlets Outlet[]
+  users   User[]
+}
+
+model Outlet {
+  id            String   @id @default(cuid())
+  tenantId      String
+  name          String
+  address       String   @default("")
+  phone         String   @default("")
+  receiptFooter String   @default("Terima kasih telah berkunjung.")
+  taxPercent    Float    @default(0)
+  qrisLabel     String   @default("")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  tenant     Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  users      User[]
+  categories Category[]
+  products   Product[]
+  shifts     CashierShift[]
+  orders     Order[]
+
+  @@index([tenantId])
+}
+
+model User {
+  id           String   @id @default(cuid())
+  tenantId     String
+  outletId     String
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         String   @default("OWNER") // OWNER | CASHIER | KITCHEN
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  tenant   Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  outlet   Outlet         @relation(fields: [outletId], references: [id], onDelete: Cascade)
+  sessions Session[]
+  shifts   CashierShift[]
+  orders   Order[]
+
+  @@index([tenantId])
+  @@index([outletId])
+}
+
+model Session {
+  id         String    @id @default(cuid())
+  userId     String
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Category {
+  id        String   @id @default(cuid())
+  outletId  String
+  name      String
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+
+  outlet   Outlet    @relation(fields: [outletId], references: [id], onDelete: Cascade)
+  products Product[]
+
+  @@unique([outletId, name])
+  @@index([outletId])
+}
+
+model Product {
+  id          String   @id @default(cuid())
+  outletId    String
+  categoryId  String
+  name        String
+  description String   @default("")
+  basePrice   Int
+  isAvailable Boolean  @default(true)
+  // JSON array of { group: string, required: boolean, options: [{ name: string, priceDelta: number }] }
+  variantsJson String  @default("[]")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  outlet   Outlet   @relation(fields: [outletId], references: [id], onDelete: Cascade)
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  @@index([outletId, categoryId])
+}
+
+model CashierShift {
+  id                String    @id @default(cuid())
+  outletId          String
+  openedByUserId    String
+  openingCash       Int
+  closingCashActual Int?
+  closingNote       String    @default("")
+  status            String    @default("OPEN") // OPEN | CLOSED
+  openedAt          DateTime  @default(now())
+  closedAt          DateTime?
+
+  outlet   Outlet  @relation(fields: [outletId], references: [id], onDelete: Cascade)
+  openedBy User    @relation(fields: [openedByUserId], references: [id], onDelete: Restrict)
+  orders   Order[]
+
+  @@index([outletId, status])
+}
+
+model Order {
+  id             String   @id @default(cuid())
+  outletId       String
+  shiftId        String?
+  cashierUserId  String
+  orderNumber    String
+  orderType      String   @default("DINE_IN") // DINE_IN | TAKEAWAY | DELIVERY
+  tableLabel     String   @default("")
+  customerName   String   @default("")
+  kitchenStatus  String   @default("WAITING") // WAITING | PREPARING | READY | SERVED
+  paymentStatus  String   @default("PAID") // PAID | VOID
+  paymentMethod  String   @default("CASH") // CASH | QRIS | TRANSFER
+  subtotal       Int
+  discountAmount Int      @default(0)
+  taxAmount      Int      @default(0)
+  grandTotal     Int
+  paidAmount     Int
+  changeAmount   Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  outlet  Outlet        @relation(fields: [outletId], references: [id], onDelete: Cascade)
+  shift   CashierShift? @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+  cashier User          @relation(fields: [cashierUserId], references: [id], onDelete: Restrict)
+  items   OrderItem[]
+
+  @@unique([outletId, orderNumber])
+  @@index([outletId, createdAt])
+  @@index([outletId, kitchenStatus])
+}
+
+model OrderItem {
+  id                  String @id @default(cuid())
+  orderId             String
+  productId           String?
+  productName         String
+  selectedOptionsJson String @default("[]")
+  notes               String @default("")
+  quantity            Int
+  unitPrice           Int
+  lineTotal           Int
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+}
